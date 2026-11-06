@@ -67,6 +67,44 @@ struct Compiler {
 }
 
 impl Compiler {
+    fn step(self: Compiler) -> Result[(), Error] {
+        if self.work.get() >= self.limits.max_states * 8 {
+            return Result::Err(problem(0, "automaton expansion limit exceeded"))
+        }
+        self.work.set(self.work.get() + 1);
+        Result::Ok(())
+    }
+
+    fn nullable(self: Compiler, value: Expression) -> Result[bool, Error] {
+        self.step()?;
+        match value {
+            Empty | Assert(_) => Result::Ok(true),
+            Class(_) => Result::Ok(false),
+            Capture(inner, _) => self.nullable(inner.get()),
+            Repeat(inner, minimum, _) => if minimum == 0 {
+                Result::Ok(true)
+            } else {
+                self.nullable(inner.get())
+            },
+            Concat(parts) => {
+                for part in parts {
+                    if !self.nullable(part)? {
+                        return Result::Ok(false)
+                    }
+                }
+                Result::Ok(true)
+            },
+            Alternate(parts) => {
+                for part in parts {
+                    if self.nullable(part)? {
+                        return Result::Ok(true)
+                    }
+                }
+                Result::Ok(false)
+            },
+        }
+    }
+
     fn push(self: Compiler, state: State) -> Result[isize, Error] {
         if self.states.len() >= self.limits.max_states {
             return Result::Err(problem(0, "automaton state limit exceeded"))
@@ -77,10 +115,7 @@ impl Compiler {
     }
 
     fn expression(self: Compiler, value: Expression, next: isize) -> Result[isize, Error] {
-        if self.work.get() >= self.limits.max_states * 8 {
-            return Result::Err(problem(0, "automaton expansion limit exceeded"))
-        }
-        self.work.set(self.work.get() + 1);
+        self.step()?;
         match value {
             Empty => Result::Ok(next),
             Class(class) => self.push(State::Consume(class, next)),
@@ -118,6 +153,12 @@ impl Compiler {
                     let branch = self.expression(inner.get(), head)?;
                     self.states[head] = State::Split(Vec::from_array([branch, next]).freeze());
                     start = head;
+                    if minimum == 0 && self.nullable(inner.get())? {
+                        // Enter the body before visiting its loop head, as in
+                        // (body+)?; epsilon-cycle deduplication must preserve
+                        // the captures from the first greedy empty iteration.
+                        start = self.push(State::Split(Vec::from_array([branch, next]).freeze()))?;
+                    }
                 }
                 for _ in 0..minimum {
                     start = self.expression(inner.get(), start)?;

@@ -1,0 +1,95 @@
+package tests;
+
+use ecosystem::regexp;
+use std::testing;
+
+#[test]
+fn greedy_nullable_star_preserves_the_first_empty_capture() -> () {
+    for pattern in["()*", "(a?)*", "(a|)*", "(\\B)*", "(^)*", "((a?)*)"] {
+        let selected = found(pattern, "");
+        testing::assert_eq(selected.span, regexp::Span { start: 0, end: 0 });
+        testing::assert(selected.capture("", 1) == Option::Some(""));
+    }
+}
+
+#[test]
+fn nullable_star_retains_consuming_captures_and_unicode_empty_positions() -> () {
+    for pattern in["(a?)*", "(a|)*", "(a?)+", "(a?){0,}"] {
+        let selected = found(pattern, "a");
+        testing::assert(selected.capture("a", 1) == Option::Some("a"));
+    }
+    let regex = testing::expect_ok(regexp::Regex::compile("()*"), "nullable star");
+    let matches = testing::expect_ok(regex.find_all("界🙂"), "empty captures");
+    testing::assert_eq(matches.len(), 3);
+    for index in 0..matches.len() {
+        let position = Vec::from_array([0, 3, 7])[index];
+        testing::assert_eq(matches[index].span, regexp::Span { start: position, end: position });
+        testing::assert(matches[index].capture("界🙂", 1) == Option::Some(""));
+    }
+    testing::assert_eq(
+        testing::expect_ok(regex.replace_all("界🙂", "[${1}]"), "captured replacement"),
+        "[]界[]🙂[]",
+    );
+    testing::assert_eq(
+        testing::expect_ok(
+            regex.replace_all_fn(
+                "界🙂",
+                |selected| {
+                    if selected.capture("界🙂", 1) == Option::Some("") {
+                        "empty"
+                    } else {
+                        "absent"
+                    }
+                },
+            ),
+            "callback capture presence",
+        ),
+        "empty界empty🙂empty",
+    );
+}
+
+#[test]
+fn nullable_repetition_capture_paths_handle_nesting_and_later_iterations() -> () {
+    // Checked independently with Go regexp.Longest. These cases exercise the
+    // documented ordered-path policy, not POSIX subexpression maximization.
+    let cases = Vec::from_array(
+        [
+            ("((a?)*)*", "", Vec::from_array([0, 0, 0, 0])),
+            ("((a?)*)*", "aa", Vec::from_array([0, 2, 1, 2])),
+            ("((a)|())*", "", Vec::from_array([0, 0, -1, -1, 0, 0])),
+            ("((a)|())*", "aa", Vec::from_array([1, 2, 1, 2, -1, -1])),
+            ("(a?){0,2}", "", Vec::from_array([0, 0])),
+            ("(a?){2,}", "a", Vec::from_array([1, 1])),
+            ("((a)?b)*", "abb", Vec::from_array([2, 3, 0, 1])),
+            ("(a|())*", "aa", Vec::from_array([1, 2, -1, -1])),
+            ("(()|a)*", "aa", Vec::from_array([1, 2, -1, -1])),
+        ],
+    );
+    for (pattern, input, captures) in cases {
+        let selected = found(pattern, input);
+        testing::assert_eq(selected.span, regexp::Span { start: 0, end: input.byte_len() });
+        for index in 0..captures.len() / 2 {
+            let expected = if captures[index * 2] < 0 {
+                Option::None
+            } else {
+                Option::Some(
+                    regexp::Span { start: captures[index * 2], end: captures[index * 2 + 1] },
+                )
+            };
+            testing::assert(selected.captures[index + 1] == expected);
+        }
+    }
+}
+
+#[test]
+fn nullable_star_checks_assertions_at_the_actual_unicode_search_position() -> () {
+    let regex = testing::expect_ok(regexp::Regex::compile("((^)|())*"), "asserted repetition");
+    let selected = testing::expect_some(
+        testing::expect_ok(regex.find_from_with("界", 3, regexp::Limits::new()), "search end"),
+        "empty match",
+    );
+    testing::assert_eq(selected.span, regexp::Span { start: 3, end: 3 });
+    testing::assert(selected.capture("界", 1) == Option::Some(""));
+    testing::assert(selected.capture("界", 2) == Option::None);
+    testing::assert(selected.capture("界", 3) == Option::Some(""));
+}
