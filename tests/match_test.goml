@@ -133,3 +133,14 @@ fn runtime_limits_reject_work_input_and_match_growth() -> () {
         regexp::RuntimeError::WorkLimit,
     );
 }
+
+#[test]
+fn case_insensitive_groups_keep_original_offsets_and_capture_text() {
+    let input = "xKſWw";
+    let m = found("(?i)([a-z]+)(?-i:w)$", input);
+    testing::assert_eq(m.text(input), input);
+    testing::assert(m.capture(input, 1) == Option::Some("xKſW"));
+    testing::assert_eq(found("(?i:a(?-i)b)c", "ABcAbc").span.start, 3);
+    testing::assert_eq(found("(?i)[^s]+", "ſxyz").text("ſxyz"), "xyz");
+    testing::assert_eq(found("(?i)\\P{Lowercase}+", "Σς!").text("Σς!"), "!");
+}

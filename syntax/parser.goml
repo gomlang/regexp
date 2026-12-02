@@ -6,6 +6,7 @@ struct Parser {
     captures: Ref[isize],
     nodes: Ref[isize],
     limits: Limits,
+    fold_case: Ref[bool],
 }
 
 fn next_boundary(value: string, offset: isize) -> isize {
@@ -60,6 +61,7 @@ impl Parser {
                 CharacterClass {
                     parts: Vec::from_array([ClassPart::Range(value, value)]).freeze(),
                     negated: false,
+                    fold_case: self.fold_case.get(),
                 },
             ),
         )
@@ -167,7 +169,15 @@ impl Parser {
         let ch = self.take().ok_or(self.error("expected pattern"))?;
         match ch {
             '(' => {
+                let outer_case = self.fold_case.get();
                 let capturing = if self.eat('?') {
+                    let disable = self.eat('-');
+                    if self.eat('i') {
+                        self.fold_case.set(!disable);
+                        if self.eat(')') { return self.node(Expression::Empty) }
+                    } else if disable {
+                        return Result::Err(self.error("unsupported group extension"))
+                    }
                     if !self.eat(':') {
                         return Result::Err(self.error("unsupported group extension"))
                     }
@@ -185,6 +195,7 @@ impl Parser {
                     0
                 };
                 let value = self.expression(depth + 1)?;
+                self.fold_case.set(outer_case);
                 if !self.eat(')') {
                     return Result::Err(self.error("unclosed group"))
                 }
@@ -200,6 +211,7 @@ impl Parser {
                     CharacterClass {
                         parts: Vec::from_array([ClassPart::Range('\n', '\n')]).freeze(),
                         negated: true,
+                        fold_case: false,
                     },
                 ),
             ),
@@ -228,7 +240,7 @@ impl Parser {
                 let part = self.escape()?;
                 self.node(
                     Expression::Class(
-                        CharacterClass { parts: Vec::from_array([part]).freeze(), negated: false },
+                        CharacterClass { parts: Vec::from_array([part]).freeze(), negated: false, fold_case: self.fold_case.get() },
                     ),
                 )
             },
@@ -363,7 +375,7 @@ impl Parser {
         if parts.is_empty() {
             return Result::Err(self.error("empty character class"))
         }
-        self.node(Expression::Class(CharacterClass { parts: parts.freeze(), negated }))
+        self.node(Expression::Class(CharacterClass { parts: parts.freeze(), negated, fold_case: self.fold_case.get() }))
     }
 }
 
@@ -374,6 +386,7 @@ pub fn parse_with(pattern: string, limits: Limits) -> Result[Parsed, Error] {
     }
     let parser = Parser {
         pattern,
+        fold_case: Ref::new(false),
         offset: Ref::new(0),
         captures: Ref::new(0),
         nodes: Ref::new(0),

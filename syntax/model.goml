@@ -11,6 +11,7 @@ pub enum ClassPart {
 pub struct CharacterClass {
     pub parts: FrozenVec[ClassPart],
     pub negated: bool,
+    pub fold_case: bool,
 }
 
 pub enum Assertion {
