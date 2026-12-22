@@ -174,7 +174,9 @@ impl Parser {
                     let disable = self.eat('-');
                     if self.eat('i') {
                         self.fold_case.set(!disable);
-                        if self.eat(')') { return self.node(Expression::Empty) }
+                        if self.eat(')') {
+                            return self.node(Expression::Empty)
+                        }
                     } else if disable {
                         return Result::Err(self.error("unsupported group extension"))
                     }
@@ -240,7 +242,11 @@ impl Parser {
                 let part = self.escape()?;
                 self.node(
                     Expression::Class(
-                        CharacterClass { parts: Vec::from_array([part]).freeze(), negated: false, fold_case: self.fold_case.get() },
+                        CharacterClass {
+                            parts: Vec::from_array([part]).freeze(),
+                            negated: false,
+                            fold_case: self.fold_case.get(),
+                        },
                     ),
                 )
             },
@@ -375,7 +381,11 @@ impl Parser {
         if parts.is_empty() {
             return Result::Err(self.error("empty character class"))
         }
-        self.node(Expression::Class(CharacterClass { parts: parts.freeze(), negated, fold_case: self.fold_case.get() }))
+        self.node(
+            Expression::Class(
+                CharacterClass { parts: parts.freeze(), negated, fold_case: self.fold_case.get() },
+            ),
+        )
     }
 }
 

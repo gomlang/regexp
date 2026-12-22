@@ -125,14 +125,17 @@ fn part_matches(part: syntax::ClassPart, value: char) -> bool {
 fn folded_part_matches(part: syntax::ClassPart, value: char) -> bool {
     let negated = match part {
         syntax::ClassPart::Range(_, _) => false,
-        syntax::ClassPart::Digit(n) | syntax::ClassPart::Word(n) | syntax::ClassPart::Space(n)
-            | syntax::ClassPart::Property(_, n) => n,
+        syntax::ClassPart::Digit(n) | syntax::ClassPart::Word(n) | syntax::ClassPart::Space(n) | syntax::ClassPart::Property(_, n) => n,
     };
     let mut current = value;
     loop {
-        if part_matches(part, current) != negated { return !negated }
+        if part_matches(part, current) != negated {
+            return !negated
+        }
         current = unicode::simple_fold(current);
-        if current == value { return negated }
+        if current == value {
+            return negated
+        }
     }
 }
 
@@ -140,7 +143,11 @@ fn class_matches(class: syntax::CharacterClass, value: char) -> bool {
     let mut found = false;
     for index in 0..class.parts.len() {
         let part = class.parts.get(index);
-        let matches = if class.fold_case { folded_part_matches(part, value) } else { part_matches(part, value) };
+        let matches = if class.fold_case {
+            folded_part_matches(part, value)
+        } else {
+            part_matches(part, value)
+        };
         if matches {
             found = true;
             break;
